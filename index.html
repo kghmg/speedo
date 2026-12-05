@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<!--
+  GPS Speedometer — single self-contained file, no dependencies.
+
+  IMPORTANT: Mobile browsers only allow navigator.geolocation (and the
+  Screen Wake Lock API) in a secure context. Serve this file over HTTPS,
+  or from http://localhost / http://127.0.0.1 while developing.
+  Opening it via file:// or plain http:// on a LAN IP will be blocked.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>GPS Speedometer</title>
+<style>
+  :root {
+    --bg: #000;
+    --panel: #0d0d0d;
+    --line: #2a2a2a;
+    --text: #ffffff;
+    --muted: #a8a8a8;
+    --accent: #3cff8f;
+    --warn: #ffd23c;
+    --bad: #ff5a5a;
+    --info: #5ac8ff;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    gap: 12px;
+  }
+  .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+  /* Top bar */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .units {
+    display: inline-flex;
+    border: 2px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .units button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 700 15px/1 inherit;
+    font-family: inherit;
+    padding: 10px 16px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .units button[aria-pressed="true"] { background: var(--text); color: #000; }
+  .indicators { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .pill {
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 2px solid var(--line);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill.good { color: var(--accent); border-color: var(--accent); }
+  .pill.ok   { color: var(--warn);   border-color: var(--warn); }
+  .pill.bad  { color: var(--bad);    border-color: var(--bad); }
+
+  /* Status line */
+  #status {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    background: var(--panel);
+    border: 2px solid var(--line);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  #status .dot {
+    flex: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  #status[data-level="good"] .dot { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  #status[data-level="warn"] .dot { background: var(--warn); }
+  #status[data-level="bad"]  { border-color: var(--bad); }
+  #status[data-level="bad"]  .dot { background: var(--bad); }
+  #status[data-level="info"] .dot { background: var(--info); }
+
+  /* Speed */
+  main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+  #speed {
+    font-size: clamp(120px, 42vw, 360px);
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -0.04em;
+    text-align: center;
+    width: 100%;
+  }
+  #speed.idle { color: #4a4a4a; }
+  #unitLabel {
+    margin-top: 6px;
+    font-size: clamp(20px, 6vw, 36px);
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+  #source {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--muted);
+    min-height: 1.2em;
+  }
+
+  /* Stats */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .stat {
+    background: var(--panel);
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 8px;
+    text-align: center;
+  }
+  .stat .label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .stat .value {
+    font-size: clamp(28px, 9vw, 48px);
+    font-weight: 800;
+    margin-top: 4px;
+  }
+  .meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--muted);
+    padding: 0 4px;
+  }
+
+  /* Controls */
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 10px;
+  }
+  .controls button {
+    appearance: none;
+    font-family: inherit;
+    font-size: 19px;
+    font-weight: 800;
+    min-height: 60px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    border: 2px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+  }
+  #toggle { background: var(--accent); color: #000; border-color: var(--accent); }
+  #toggle.running { background: var(--bad); border-color: var(--bad); color: #000; }
+  button:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
+  button:active { transform: scale(0.98); }
+
+  /* Landscape phones: speed left, panel right */
+  @media (orientation: landscape) and (max-height: 520px) {
+    body { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: auto auto 1fr; }
+    header { grid-column: 1 / -1; }
+    #status { grid-column: 1 / -1; }
+    main { grid-row: 3; }
+    .side { grid-row: 3; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+    #speed { font-size: clamp(100px, 26vw, 260px); }
+  }
+  .side { display: contents; }
+  @media (orientation: landscape) and (max-height: 520px) { .side { display: flex; } }
+</style>
+</head>
+<body>
+  <header>
+    <div class="units" role="group" aria-label="Speed unit">
+      <button type="button" data-unit="kmh" aria-pressed="true">km/h</button>
+      <button type="button" data-unit="mph" aria-pressed="false">mph</button>
+    </div>
+    <div class="indicators">
+      <span id="accuracy" class="pill num" title="GPS accuracy">± — m</span>
+      <span id="wake" class="pill" title="Screen wake lock">Screen: auto</span>
+    </div>
+  </header>
+
+  <div id="status" role="status" aria-live="polite" data-level="info">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="statusText">Tap Start to begin tracking.</span>
+  </div>
+
+  <main>
+    <div id="speed" class="num idle" aria-live="off">0</div>
+    <div id="unitLabel">KM/H</div>
+    <div id="source"></div>
+  </main>
+
+  <div class="side">
+    <section class="stats" aria-label="Trip statistics">
+      <div class="stat"><div class="label">Min</div><div id="min" class="value num">—</div></div>
+      <div class="stat"><div class="label">Avg</div><div id="avg" class="value num">—</div></div>
+      <div class="stat"><div class="label">Max</div><div id="max" class="value num">—</div></div>
+    </section>
+    <div class="meta num">
+      <span id="distance">0.00 km</span>
+      <span id="movingTime">Moving 0:00</span>
+    </div>
+    <div class="controls">
+      <button type="button" id="reset">Reset</button>
+      <button type="button" id="toggle">Start</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Config ----------
+  const UNITS = {
+    kmh: { label: 'KM/H', factor: 3.6,     dist: 'km', distFactor: 0.001 },
+    mph: { label: 'MPH',  factor: 2.23694, dist: 'mi', distFactor: 0.000621371 }
+  };
+  const STORAGE_KEY = 'gps-speedo-unit';
+  // GPS reports small non-zero speeds while standing still. Below this
+  // (≈1 km/h) a reading counts as stationary and is shown as 0 and kept
+  // out of Min/Avg so "minimum moving speed" is meaningful.
+  const MOVING_THRESHOLD_MS = 0.3;
+  const MAX_PLAUSIBLE_MS = 120;     // ~430 km/h: discard GPS jumps above this
+  const STALE_AFTER_MS = 10000;     // warn if no fix for 10 s
+  const MAX_DT_FOR_STATS_S = 10;    // don't weight Avg across long signal gaps
+
+  // ---------- Elements ----------
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    speed: $('speed'), unitLabel: $('unitLabel'), source: $('source'),
+    min: $('min'), max: $('max'), avg: $('avg'),
+    distance: $('distance'), movingTime: $('movingTime'),
+    accuracy: $('accuracy'), wake: $('wake'),
+    status: $('status'), statusText: $('statusText'),
+    toggle: $('toggle'), reset: $('reset'),
+    unitBtns: document.querySelectorAll('.units button')
+  };
+
+  // ---------- State ----------
+  let unit = loadUnit();
+  let watchId = null;
+  let tracking = false;
+  let lastPos = null;          // { lat, lon, t }
+  let lastFixAt = 0;
+  let staleTimer = null;
+  let currentSpeedMs = 0;
+  let wakeLock = null;
+  let stats;
+  resetStats();
+
+  function resetStats() {
+    stats = {
+      min: Infinity,      // m/s, moving only
+      max: 0,             // m/s
+      movingDist: 0,      // metres travelled while moving (for avg)
+      movingTime: 0,      // seconds spent moving
+      lastStatT: null
+    };
+  }
+
+  // ---------- Storage (guarded: may throw in private modes) ----------
+  function loadUnit() {
+    try {
+      const u = localStorage.getItem(STORAGE_KEY);
+      return UNITS[u] ? u : 'kmh';
+    } catch { return 'kmh'; }
+  }
+  function saveUnit(u) {
+    try { localStorage.setItem(STORAGE_KEY, u); } catch { /* ignore */ }
+  }
+
+  // ---------- Formatting ----------
+  const conv = (ms) => ms * UNITS[unit].factor;
+  const fmtSpeed = (ms) => String(Math.round(conv(ms)));
+  const fmtStat = (ms) => {
+    const v = conv(ms);
+    return v < 10 ? v.toFixed(1) : String(Math.round(v));
+  };
+  function fmtDuration(s) {
+    s = Math.floor(s);
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    const mm = h ? String(m).padStart(2, '0') : String(m);
+    return (h ? h + ':' : '') + mm + ':' + String(sec).padStart(2, '0');
+  }
+
+  // ---------- Status ----------
+  function setStatus(text, level = 'info') {
+    els.statusText.textContent = text;
+    els.status.dataset.level = level;
+  }
+
+  // ---------- Haversine ----------
+  function haversine(lat1, lon1, lat2, lon2) {
+    const R = 6371008.8; // mean Earth radius, metres
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLon = (lon2 - lon1) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 +
+              Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  // ---------- Rendering ----------
+  function render() {
+    const u = UNITS[unit];
+    els.unitLabel.textContent = u.label;
+    els.unitBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.unit === unit)));
+
+    els.speed.textContent = fmtSpeed(currentSpeedMs);
+    els.speed.classList.toggle('idle', !tracking);
+
+    els.min.textContent = isFinite(stats.min) ? fmtStat(stats.min) : '—';
+    els.max.textContent = stats.max > 0 ? fmtStat(stats.max) : '—';
+    els.avg.textContent = stats.movingTime > 0
+      ? fmtStat(stats.movingDist / stats.movingTime) : '—';
+
+    els.distance.textContent = (stats.movingDist * u.distFactor).toFixed(2) + ' ' + u.dist;
+    els.movingTime.textContent = 'Moving ' + fmtDuration(stats.movingTime);
+  }
+
+  function renderAccuracy(acc) {
+    const p = els.accuracy;
+    p.classList.remove('good', 'ok', 'bad');
+    if (acc == null || !isFinite(acc)) { p.textContent = '± — m'; return; }
+    p.textContent = '±' + Math.round(acc) + ' m';
+    p.classList.add(acc <= 10 ? 'good' : acc <= 30 ? 'ok' : 'bad');
+  }
+
+  // ---------- Geolocation ----------
+  function onPosition(pos) {
+    const { latitude: lat, longitude: lon, accuracy, speed } = pos.coords;
+    const t = pos.timestamp || Date.now();
+    lastFixAt = Date.now();
+    renderAccuracy(accuracy);
+
+    let speedMs = null;
+    let src = '';
+    let dt = lastPos ? (t - lastPos.t) / 1000 : 0;
+
+    if (typeof speed === 'number' && !Number.isNaN(speed) && speed >= 0) {
+      speedMs = speed;
+      src = 'GPS Doppler speed';
+    } else if (lastPos && dt > 0) {
+      const d = haversine(lastPos.lat, lastPos.lon, lat, lon);
+      // If the movement is smaller than the combined uncertainty, treat as stationary.
+      const noise = Math.min(accuracy || 0, lastPos.acc || 0);
+      speedMs = d <= noise * 0.5 ? 0 : d / dt;
+      src = 'Calculated from position (Haversine)';
+    } else {
+      src = 'Waiting for a second fix to calculate speed…';
+    }
+
+    if (speedMs != null && speedMs > MAX_PLAUSIBLE_MS) {
+      // GPS jump: ignore this reading but keep the new position as reference.
+      speedMs = null;
+      src = 'Ignored implausible GPS jump';
+    }
+
+    if (speedMs != null) {
+      if (speedMs < MOVING_THRESHOLD_MS) speedMs = 0;
+      currentSpeedMs = speedMs;
+      updateStats(speedMs, t);
+    }
+
+    lastPos = { lat, lon, t, acc: accuracy };
+    els.source.textContent = src;
+
+    if (accuracy > 50) setStatus('Weak GPS signal (±' + Math.round(accuracy) + ' m). Move to open sky for better accuracy.', 'warn');
+    else setStatus('Tracking — GPS locked.', 'good');
+
+    render();
+  }
+
+  function updateStats(speedMs, t) {
+    const prevT = stats.lastStatT;
+    stats.lastStatT = t;
+    if (speedMs <= 0) return;
+
+    stats.max = Math.max(stats.max, speedMs);
+    stats.min = Math.min(stats.min, speedMs);
+
+    if (prevT != null) {
+      const dt = (t - prevT) / 1000;
+      if (dt > 0 && dt <= MAX_DT_FOR_STATS_S) {
+        // Time-weighted: avg = moving distance / moving time.
+        stats.movingTime += dt;
+        stats.movingDist += speedMs * dt;
+      }
+    }
+  }
+
+  function onError(err) {
+    switch (err.code) {
+      case err.PERMISSION_DENIED:
+        setStatus('Location permission denied. Allow location access for this site in your browser settings, then tap Start.', 'bad');
+        stopTracking(true);
+        break;
+      case err.POSITION_UNAVAILABLE:
+        setStatus('No GPS signal. Make sure Location Services are on and you have a clear view of the sky.', 'bad');
+        break;
+      case err.TIMEOUT:
+        setStatus('GPS is taking a while to respond. Still trying…', 'warn');
+        break;
+      default:
+        setStatus('Location error: ' + (err.message || 'unknown'), 'bad');
+    }
+  }
+
+  function startTracking() {
+    if (!window.isSecureContext) {
+      setStatus('Geolocation needs HTTPS or localhost. Open this page from a secure address.', 'bad');
+      return;
+    }
+    if (!('geolocation' in navigator)) {
+      setStatus('This browser does not support geolocation.', 'bad');
+      return;
+    }
+    tracking = true;
+    lastPos = null;
+    stats.lastStatT = null;
+    currentSpeedMs = 0;
+    lastFixAt = Date.now();
+    els.toggle.textContent = 'Stop';
+    els.toggle.classList.add('running');
+    setStatus('Acquiring GPS signal… (allow location access if asked)', 'info');
+
+    watchId = navigator.geolocation.watchPosition(onPosition, onError, {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 15000
+    });
+
+    clearInterval(staleTimer);
+    staleTimer = setInterval(() => {
+      if (tracking && Date.now() - lastFixAt > STALE_AFTER_MS) {
+        setStatus('GPS signal lost — no update for ' + Math.round((Date.now() - lastFixAt) / 1000) + ' s.', 'warn');
+        currentSpeedMs = 0;
+        stats.lastStatT = null;   // don't count the gap toward Avg
+        render();
+      }
+    }, 2000);
+
+    requestWakeLock();
+    render();
+  }
+
+  function stopTracking(keepStatus) {
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    tracking = false;
+    clearInterval(staleTimer);
+    currentSpeedMs = 0;
+    els.toggle.textContent = 'Start';
+    els.toggle.classList.remove('running');
+    els.source.textContent = '';
+    renderAccuracy(null);
+    releaseWakeLock();
+    if (!keepStatus) setStatus('Tracking stopped. Stats are kept until you tap Reset.', 'info');
+    render();
+  }
+
+  // ---------- Screen Wake Lock ----------
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) {
+      setWake('Screen: no wake lock', 'bad');
+      return;
+    }
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      setWake('Screen: kept on', 'good');
+      wakeLock.addEventListener('release', () => {
+        wakeLock = null;
+        setWake(tracking ? 'Screen: released' : 'Screen: auto', tracking ? 'ok' : '');
+      });
+    } catch (e) {
+      setWake('Screen: lock failed', 'bad');
+    }
+  }
+  async function releaseWakeLock() {
+    try { if (wakeLock) await wakeLock.release(); } catch { /* ignore */ }
+    wakeLock = null;
+    setWake('Screen: auto', '');
+  }
+  function setWake(text, cls) {
+    els.wake.textContent = text;
+    els.wake.className = 'pill' + (cls ? ' ' + cls : '');
+  }
+  // Wake locks are dropped when the page is hidden; re-acquire on return.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && tracking && !wakeLock) requestWakeLock();
+  });
+
+  // ---------- Permission pre-check (informational) ----------
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+      const show = () => {
+        if (tracking) return;
+        if (p.state === 'denied') setStatus('Location access is blocked for this site. Enable it in browser settings to use the speedometer.', 'bad');
+        else if (p.state === 'granted') setStatus('Location access granted. Tap Start to begin tracking.', 'info');
+        else setStatus('Tap Start — your browser will ask for location access.', 'info');
+      };
+      show();
+      p.onchange = show;
+    }).catch(() => {});
+  }
+  if (!window.isSecureContext) {
+    setStatus('Not a secure context: serve this page over HTTPS or localhost for GPS to work.', 'bad');
+  }
+
+  // ---------- Controls ----------
+  els.toggle.addEventListener('click', () => tracking ? stopTracking() : startTracking());
+  els.reset.addEventListener('click', () => {
+    resetStats();
+    if (!tracking) currentSpeedMs = 0;
+    render();
+  });
+  els.unitBtns.forEach(b => b.addEventListener('click', () => {
+    unit = b.dataset.unit;
+    saveUnit(unit);
+    render();
+  }));
+
+  render();
+})();
+</script>
+</body>
+</html>
