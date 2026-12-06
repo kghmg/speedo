@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <!--
   GPS Speedometer — single self-contained file, no dependencies.
+  English / Arabic (RTL) language toggle included.
 
   IMPORTANT: Mobile browsers only allow navigator.geolocation (and the
   Screen Wake Lock API) in a secure context. Serve this file over HTTPS,
   or from http://localhost / http://127.0.0.1 while developing.
   Opening it via file:// or plain http:// on a LAN IP will be blocked.
 -->
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -35,7 +36,7 @@
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
   }
@@ -56,24 +57,32 @@
     justify-content: space-between;
     gap: 10px;
   }
+  .left { display: flex; gap: 8px; align-items: center; }
   .units {
     display: inline-flex;
     border: 2px solid var(--line);
     border-radius: 999px;
     overflow: hidden;
   }
-  .units button {
+  .units button, #lang {
     appearance: none;
     border: 0;
     background: transparent;
     color: var(--muted);
-    font: 700 15px/1 inherit;
     font-family: inherit;
-    padding: 10px 16px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 10px 14px;
     min-height: 44px;
     cursor: pointer;
   }
   .units button[aria-pressed="true"] { background: var(--text); color: #000; }
+  #lang {
+    border: 2px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+  }
   .indicators { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .pill {
     font-size: 13px;
@@ -100,7 +109,7 @@
     border: 2px solid var(--line);
     font-size: 15px;
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.4;
   }
   #status .dot {
     flex: none;
@@ -130,6 +139,7 @@
     letter-spacing: -0.04em;
     text-align: center;
     width: 100%;
+    direction: ltr;
   }
   #speed.idle { color: #4a4a4a; }
   #unitLabel {
@@ -139,11 +149,13 @@
     color: var(--muted);
     letter-spacing: 0.06em;
   }
+  [dir="rtl"] #unitLabel, [dir="rtl"] .stat .label { letter-spacing: 0; }
   #source {
     margin-top: 6px;
     font-size: 13px;
     color: var(--muted);
     min-height: 1.2em;
+    text-align: center;
   }
 
   /* Stats */
@@ -202,7 +214,9 @@
   button:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
   button:active { transform: scale(0.98); }
 
-  /* Landscape phones: speed left, panel right */
+  .side { display: contents; }
+
+  /* Landscape phones: speed on one side, panel on the other */
   @media (orientation: landscape) and (max-height: 520px) {
     body { display: grid; grid-template-columns: 1.3fr 1fr; grid-template-rows: auto auto 1fr; }
     header { grid-column: 1 / -1; }
@@ -211,25 +225,26 @@
     .side { grid-row: 3; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
     #speed { font-size: clamp(100px, 26vw, 260px); }
   }
-  .side { display: contents; }
-  @media (orientation: landscape) and (max-height: 520px) { .side { display: flex; } }
 </style>
 </head>
 <body>
   <header>
-    <div class="units" role="group" aria-label="Speed unit">
-      <button type="button" data-unit="kmh" aria-pressed="true">km/h</button>
-      <button type="button" data-unit="mph" aria-pressed="false">mph</button>
+    <div class="left">
+      <div class="units" role="group" id="unitGroup">
+        <button type="button" data-unit="kmh" aria-pressed="true">km/h</button>
+        <button type="button" data-unit="mph" aria-pressed="false">mph</button>
+      </div>
+      <button type="button" id="lang" lang="ar">عربي</button>
     </div>
     <div class="indicators">
-      <span id="accuracy" class="pill num" title="GPS accuracy">± — m</span>
-      <span id="wake" class="pill" title="Screen wake lock">Screen: auto</span>
+      <span id="accuracy" class="pill num">± — m</span>
+      <span id="wake" class="pill">Screen: auto</span>
     </div>
   </header>
 
   <div id="status" role="status" aria-live="polite" data-level="info">
     <span class="dot" aria-hidden="true"></span>
-    <span id="statusText">Tap Start to begin tracking.</span>
+    <span id="statusText"></span>
   </div>
 
   <main>
@@ -239,10 +254,10 @@
   </main>
 
   <div class="side">
-    <section class="stats" aria-label="Trip statistics">
-      <div class="stat"><div class="label">Min</div><div id="min" class="value num">—</div></div>
-      <div class="stat"><div class="label">Avg</div><div id="avg" class="value num">—</div></div>
-      <div class="stat"><div class="label">Max</div><div id="max" class="value num">—</div></div>
+    <section class="stats" id="statsSection">
+      <div class="stat"><div class="label" id="lblMin">Min</div><div id="min" class="value num">—</div></div>
+      <div class="stat"><div class="label" id="lblAvg">Avg</div><div id="avg" class="value num">—</div></div>
+      <div class="stat"><div class="label" id="lblMax">Max</div><div id="max" class="value num">—</div></div>
     </section>
     <div class="meta num">
       <span id="distance">0.00 km</span>
@@ -258,12 +273,100 @@
 (() => {
   'use strict';
 
+  // ---------- Translations ----------
+  const I18N = {
+    en: {
+      title: 'GPS Speedometer',
+      langBtn: 'عربي', langBtnLang: 'ar',
+      unitGroup: 'Speed unit', statsLabel: 'Trip statistics',
+      accTitle: 'GPS accuracy', wakeTitle: 'Screen wake lock',
+      start: 'Start', stop: 'Stop', reset: 'Reset',
+      min: 'Min', avg: 'Avg', max: 'Max',
+      unitBtn: { kmh: 'km/h', mph: 'mph' },
+      unitLabel: { kmh: 'KM/H', mph: 'MPH' },
+      dist: { kmh: 'km', mph: 'mi' },
+      moving: 'Moving {t}',
+      accNone: '± — m', acc: '±{n} m',
+      wake: {
+        auto: 'Screen: auto', on: 'Screen: kept on', none: 'Screen: no wake lock',
+        fail: 'Screen: lock failed', released: 'Screen: released'
+      },
+      src: {
+        doppler: 'GPS Doppler speed',
+        calc: 'Calculated from position (Haversine)',
+        waiting: 'Waiting for a second fix to calculate speed…',
+        jump: 'Ignored implausible GPS jump'
+      },
+      st: {
+        idle: 'Tap Start to begin tracking.',
+        acquiring: 'Acquiring GPS signal… (allow location access if asked)',
+        locked: 'Tracking — GPS locked.',
+        weak: 'Weak GPS signal (±{acc} m). Move to open sky for better accuracy.',
+        denied: 'Location permission denied. Allow location access for this site in your browser settings, then tap Start.',
+        unavailable: 'No GPS signal. Make sure Location Services are on and you have a clear view of the sky.',
+        timeout: 'GPS is taking a while to respond. Still trying…',
+        error: 'Location error: {msg}',
+        insecure: 'Geolocation needs HTTPS or localhost. Open this page from a secure address.',
+        unsupported: 'This browser does not support geolocation.',
+        lost: 'GPS signal lost — no update for {s} s.',
+        stopped: 'Tracking stopped. Stats are kept until you tap Reset.',
+        permBlocked: 'Location access is blocked for this site. Enable it in browser settings to use the speedometer.',
+        permGranted: 'Location access granted. Tap Start to begin tracking.',
+        permPrompt: 'Tap Start — your browser will ask for location access.',
+        notSecure: 'Not a secure context: serve this page over HTTPS or localhost for GPS to work.'
+      }
+    },
+    ar: {
+      title: 'عدّاد السرعة GPS',
+      langBtn: 'English', langBtnLang: 'en',
+      unitGroup: 'وحدة السرعة', statsLabel: 'إحصاءات الرحلة',
+      accTitle: 'دقة GPS', wakeTitle: 'إبقاء الشاشة مضاءة',
+      start: 'ابدأ', stop: 'إيقاف', reset: 'إعادة ضبط',
+      min: 'الأدنى', avg: 'المتوسط', max: 'الأقصى',
+      unitBtn: { kmh: 'كم/س', mph: 'ميل/س' },
+      unitLabel: { kmh: 'كم/س', mph: 'ميل/س' },
+      dist: { kmh: 'كم', mph: 'ميل' },
+      moving: 'زمن الحركة {t}',
+      accNone: '± — م', acc: '±{n} م',
+      wake: {
+        auto: 'الشاشة: تلقائي', on: 'الشاشة: مضاءة دائمًا', none: 'الشاشة: غير مدعوم',
+        fail: 'الشاشة: تعذّر القفل', released: 'الشاشة: أُلغي القفل'
+      },
+      src: {
+        doppler: 'سرعة GPS (دوبلر)',
+        calc: 'محسوبة من تغيّر الموقع (هافرساين)',
+        waiting: 'بانتظار قراءة ثانية لحساب السرعة…',
+        jump: 'تم تجاهل قفزة غير منطقية في GPS'
+      },
+      st: {
+        idle: 'اضغط «ابدأ» لبدء التتبع.',
+        acquiring: 'جارٍ التقاط إشارة GPS… (اسمح بالوصول إلى الموقع عند الطلب)',
+        locked: 'التتبع يعمل — تم تحديد الموقع.',
+        weak: 'إشارة GPS ضعيفة (±{acc} م). انتقل إلى مكان مكشوف لدقة أفضل.',
+        denied: 'تم رفض إذن الموقع. اسمح بالوصول إلى الموقع لهذا الموقع من إعدادات المتصفح، ثم اضغط «ابدأ».',
+        unavailable: 'لا توجد إشارة GPS. تأكد من تشغيل خدمات الموقع ومن أن السماء مكشوفة.',
+        timeout: 'يستغرق GPS وقتًا للاستجابة. جارٍ المحاولة…',
+        error: 'خطأ في الموقع: {msg}',
+        insecure: 'تحديد الموقع يتطلب HTTPS أو localhost. افتح الصفحة من عنوان آمن.',
+        unsupported: 'هذا المتصفح لا يدعم تحديد الموقع.',
+        lost: 'فُقدت إشارة GPS — لا يوجد تحديث منذ {s} ث.',
+        stopped: 'توقف التتبع. تبقى الإحصاءات حتى تضغط «إعادة ضبط».',
+        permBlocked: 'الوصول إلى الموقع محظور لهذا الموقع. فعّله من إعدادات المتصفح لاستخدام عدّاد السرعة.',
+        permGranted: 'تم منح إذن الموقع. اضغط «ابدأ» لبدء التتبع.',
+        permPrompt: 'اضغط «ابدأ» — سيطلب المتصفح إذن الوصول إلى الموقع.',
+        notSecure: 'الصفحة غير آمنة: افتحها عبر HTTPS أو localhost ليعمل GPS.'
+      }
+    }
+  };
+  const fill = (s, p) => s.replace(/\{(\w+)\}/g, (_, k) => (p && p[k] != null ? p[k] : ''));
+
   // ---------- Config ----------
   const UNITS = {
-    kmh: { label: 'KM/H', factor: 3.6,     dist: 'km', distFactor: 0.001 },
-    mph: { label: 'MPH',  factor: 2.23694, dist: 'mi', distFactor: 0.000621371 }
+    kmh: { factor: 3.6,     distFactor: 0.001 },
+    mph: { factor: 2.23694, distFactor: 0.000621371 }
   };
-  const STORAGE_KEY = 'gps-speedo-unit';
+  const UNIT_KEY = 'gps-speedo-unit';
+  const LANG_KEY = 'gps-speedo-lang';
   // GPS reports small non-zero speeds while standing still. Below this
   // (≈1 km/h) a reading counts as stationary and is shown as 0 and kept
   // out of Min/Avg so "minimum moving speed" is meaningful.
@@ -277,22 +380,37 @@
   const els = {
     speed: $('speed'), unitLabel: $('unitLabel'), source: $('source'),
     min: $('min'), max: $('max'), avg: $('avg'),
+    lblMin: $('lblMin'), lblAvg: $('lblAvg'), lblMax: $('lblMax'),
     distance: $('distance'), movingTime: $('movingTime'),
     accuracy: $('accuracy'), wake: $('wake'),
     status: $('status'), statusText: $('statusText'),
-    toggle: $('toggle'), reset: $('reset'),
+    toggle: $('toggle'), reset: $('reset'), lang: $('lang'),
+    unitGroup: $('unitGroup'), statsSection: $('statsSection'),
     unitBtns: document.querySelectorAll('.units button')
   };
 
+  // ---------- Storage (guarded: may throw in private modes) ----------
+  function load(key) { try { return localStorage.getItem(key); } catch { return null; } }
+  function save(key, v) { try { localStorage.setItem(key, v); } catch { /* ignore */ } }
+
   // ---------- State ----------
-  let unit = loadUnit();
+  let unit = UNITS[load(UNIT_KEY)] ? load(UNIT_KEY) : 'kmh';
+  let lang = load(LANG_KEY);
+  if (!I18N[lang]) lang = (navigator.language || '').toLowerCase().startsWith('ar') ? 'ar' : 'en';
+  const T = () => I18N[lang];
+
   let watchId = null;
   let tracking = false;
-  let lastPos = null;          // { lat, lon, t }
+  let lastPos = null;          // { lat, lon, t, acc }
   let lastFixAt = 0;
   let staleTimer = null;
   let currentSpeedMs = 0;
   let wakeLock = null;
+  let lastAccuracy = null;
+  // Remember message keys so a language switch re-renders them.
+  let statusState = { key: 'idle', level: 'info', params: null };
+  let sourceKey = null;
+  let wakeState = { key: 'auto', cls: '' };
   let stats;
   resetStats();
 
@@ -304,17 +422,6 @@
       movingTime: 0,      // seconds spent moving
       lastStatT: null
     };
-  }
-
-  // ---------- Storage (guarded: may throw in private modes) ----------
-  function loadUnit() {
-    try {
-      const u = localStorage.getItem(STORAGE_KEY);
-      return UNITS[u] ? u : 'kmh';
-    } catch { return 'kmh'; }
-  }
-  function saveUnit(u) {
-    try { localStorage.setItem(STORAGE_KEY, u); } catch { /* ignore */ }
   }
 
   // ---------- Formatting ----------
@@ -331,10 +438,51 @@
     return (h ? h + ':' : '') + mm + ':' + String(sec).padStart(2, '0');
   }
 
-  // ---------- Status ----------
-  function setStatus(text, level = 'info') {
-    els.statusText.textContent = text;
+  // ---------- Status / labels ----------
+  function setStatus(key, level = 'info', params = null) {
+    statusState = { key, level, params };
+    els.statusText.textContent = fill(T().st[key], params);
     els.status.dataset.level = level;
+  }
+  function setSource(key) {
+    sourceKey = key;
+    els.source.textContent = key ? T().src[key] : '';
+  }
+  function setWake(key, cls) {
+    wakeState = { key, cls };
+    els.wake.textContent = T().wake[key];
+    els.wake.className = 'pill' + (cls ? ' ' + cls : '');
+  }
+  function renderAccuracy(acc) {
+    lastAccuracy = acc;
+    const p = els.accuracy;
+    p.classList.remove('good', 'ok', 'bad');
+    if (acc == null || !isFinite(acc)) { p.textContent = T().accNone; return; }
+    p.textContent = fill(T().acc, { n: Math.round(acc) });
+    p.classList.add(acc <= 10 ? 'good' : acc <= 30 ? 'ok' : 'bad');
+  }
+
+  function applyLanguage() {
+    const t = T();
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.title = t.title;
+    els.lang.textContent = t.langBtn;
+    els.lang.setAttribute('lang', t.langBtnLang);
+    els.unitGroup.setAttribute('aria-label', t.unitGroup);
+    els.statsSection.setAttribute('aria-label', t.statsLabel);
+    els.accuracy.title = t.accTitle;
+    els.wake.title = t.wakeTitle;
+    els.lblMin.textContent = t.min;
+    els.lblAvg.textContent = t.avg;
+    els.lblMax.textContent = t.max;
+    els.reset.textContent = t.reset;
+    els.unitBtns.forEach(b => { b.textContent = t.unitBtn[b.dataset.unit]; });
+    setStatus(statusState.key, statusState.level, statusState.params);
+    setSource(sourceKey);
+    setWake(wakeState.key, wakeState.cls);
+    renderAccuracy(lastAccuracy);
+    render();
   }
 
   // ---------- Haversine ----------
@@ -350,9 +498,11 @@
 
   // ---------- Rendering ----------
   function render() {
-    const u = UNITS[unit];
-    els.unitLabel.textContent = u.label;
+    const t = T();
+    els.unitLabel.textContent = t.unitLabel[unit];
     els.unitBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.unit === unit)));
+    els.toggle.textContent = tracking ? t.stop : t.start;
+    els.toggle.classList.toggle('running', tracking);
 
     els.speed.textContent = fmtSpeed(currentSpeedMs);
     els.speed.classList.toggle('idle', !tracking);
@@ -362,16 +512,8 @@
     els.avg.textContent = stats.movingTime > 0
       ? fmtStat(stats.movingDist / stats.movingTime) : '—';
 
-    els.distance.textContent = (stats.movingDist * u.distFactor).toFixed(2) + ' ' + u.dist;
-    els.movingTime.textContent = 'Moving ' + fmtDuration(stats.movingTime);
-  }
-
-  function renderAccuracy(acc) {
-    const p = els.accuracy;
-    p.classList.remove('good', 'ok', 'bad');
-    if (acc == null || !isFinite(acc)) { p.textContent = '± — m'; return; }
-    p.textContent = '±' + Math.round(acc) + ' m';
-    p.classList.add(acc <= 10 ? 'good' : acc <= 30 ? 'ok' : 'bad');
+    els.distance.textContent = (stats.movingDist * UNITS[unit].distFactor).toFixed(2) + ' ' + t.dist[unit];
+    els.movingTime.textContent = fill(t.moving, { t: fmtDuration(stats.movingTime) });
   }
 
   // ---------- Geolocation ----------
@@ -382,26 +524,26 @@
     renderAccuracy(accuracy);
 
     let speedMs = null;
-    let src = '';
-    let dt = lastPos ? (t - lastPos.t) / 1000 : 0;
+    let src;
+    const dt = lastPos ? (t - lastPos.t) / 1000 : 0;
 
     if (typeof speed === 'number' && !Number.isNaN(speed) && speed >= 0) {
       speedMs = speed;
-      src = 'GPS Doppler speed';
+      src = 'doppler';
     } else if (lastPos && dt > 0) {
       const d = haversine(lastPos.lat, lastPos.lon, lat, lon);
-      // If the movement is smaller than the combined uncertainty, treat as stationary.
+      // If the movement is smaller than the position uncertainty, treat as stationary.
       const noise = Math.min(accuracy || 0, lastPos.acc || 0);
       speedMs = d <= noise * 0.5 ? 0 : d / dt;
-      src = 'Calculated from position (Haversine)';
+      src = 'calc';
     } else {
-      src = 'Waiting for a second fix to calculate speed…';
+      src = 'waiting';
     }
 
     if (speedMs != null && speedMs > MAX_PLAUSIBLE_MS) {
       // GPS jump: ignore this reading but keep the new position as reference.
       speedMs = null;
-      src = 'Ignored implausible GPS jump';
+      src = 'jump';
     }
 
     if (speedMs != null) {
@@ -411,10 +553,10 @@
     }
 
     lastPos = { lat, lon, t, acc: accuracy };
-    els.source.textContent = src;
+    setSource(src);
 
-    if (accuracy > 50) setStatus('Weak GPS signal (±' + Math.round(accuracy) + ' m). Move to open sky for better accuracy.', 'warn');
-    else setStatus('Tracking — GPS locked.', 'good');
+    if (accuracy > 50) setStatus('weak', 'warn', { acc: Math.round(accuracy) });
+    else setStatus('locked', 'good');
 
     render();
   }
@@ -440,37 +582,30 @@
   function onError(err) {
     switch (err.code) {
       case err.PERMISSION_DENIED:
-        setStatus('Location permission denied. Allow location access for this site in your browser settings, then tap Start.', 'bad');
+        setStatus('denied', 'bad');
         stopTracking(true);
         break;
       case err.POSITION_UNAVAILABLE:
-        setStatus('No GPS signal. Make sure Location Services are on and you have a clear view of the sky.', 'bad');
+        setStatus('unavailable', 'bad');
         break;
       case err.TIMEOUT:
-        setStatus('GPS is taking a while to respond. Still trying…', 'warn');
+        setStatus('timeout', 'warn');
         break;
       default:
-        setStatus('Location error: ' + (err.message || 'unknown'), 'bad');
+        setStatus('error', 'bad', { msg: err.message || '?' });
     }
   }
 
   function startTracking() {
-    if (!window.isSecureContext) {
-      setStatus('Geolocation needs HTTPS or localhost. Open this page from a secure address.', 'bad');
-      return;
-    }
-    if (!('geolocation' in navigator)) {
-      setStatus('This browser does not support geolocation.', 'bad');
-      return;
-    }
+    if (!window.isSecureContext) { setStatus('insecure', 'bad'); return; }
+    if (!('geolocation' in navigator)) { setStatus('unsupported', 'bad'); return; }
+
     tracking = true;
     lastPos = null;
     stats.lastStatT = null;
     currentSpeedMs = 0;
     lastFixAt = Date.now();
-    els.toggle.textContent = 'Stop';
-    els.toggle.classList.add('running');
-    setStatus('Acquiring GPS signal… (allow location access if asked)', 'info');
+    setStatus('acquiring', 'info');
 
     watchId = navigator.geolocation.watchPosition(onPosition, onError, {
       enableHighAccuracy: true,
@@ -481,7 +616,7 @@
     clearInterval(staleTimer);
     staleTimer = setInterval(() => {
       if (tracking && Date.now() - lastFixAt > STALE_AFTER_MS) {
-        setStatus('GPS signal lost — no update for ' + Math.round((Date.now() - lastFixAt) / 1000) + ' s.', 'warn');
+        setStatus('lost', 'warn', { s: Math.round((Date.now() - lastFixAt) / 1000) });
         currentSpeedMs = 0;
         stats.lastStatT = null;   // don't count the gap toward Avg
         render();
@@ -498,62 +633,36 @@
     tracking = false;
     clearInterval(staleTimer);
     currentSpeedMs = 0;
-    els.toggle.textContent = 'Start';
-    els.toggle.classList.remove('running');
-    els.source.textContent = '';
+    setSource(null);
     renderAccuracy(null);
     releaseWakeLock();
-    if (!keepStatus) setStatus('Tracking stopped. Stats are kept until you tap Reset.', 'info');
+    if (!keepStatus) setStatus('stopped', 'info');
     render();
   }
 
   // ---------- Screen Wake Lock ----------
   async function requestWakeLock() {
-    if (!('wakeLock' in navigator)) {
-      setWake('Screen: no wake lock', 'bad');
-      return;
-    }
+    if (!('wakeLock' in navigator)) { setWake('none', 'bad'); return; }
     try {
       wakeLock = await navigator.wakeLock.request('screen');
-      setWake('Screen: kept on', 'good');
+      setWake('on', 'good');
       wakeLock.addEventListener('release', () => {
         wakeLock = null;
-        setWake(tracking ? 'Screen: released' : 'Screen: auto', tracking ? 'ok' : '');
+        if (tracking) setWake('released', 'ok'); else setWake('auto', '');
       });
     } catch (e) {
-      setWake('Screen: lock failed', 'bad');
+      setWake('fail', 'bad');
     }
   }
   async function releaseWakeLock() {
     try { if (wakeLock) await wakeLock.release(); } catch { /* ignore */ }
     wakeLock = null;
-    setWake('Screen: auto', '');
-  }
-  function setWake(text, cls) {
-    els.wake.textContent = text;
-    els.wake.className = 'pill' + (cls ? ' ' + cls : '');
+    setWake('auto', '');
   }
   // Wake locks are dropped when the page is hidden; re-acquire on return.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && tracking && !wakeLock) requestWakeLock();
   });
-
-  // ---------- Permission pre-check (informational) ----------
-  if (navigator.permissions && navigator.permissions.query) {
-    navigator.permissions.query({ name: 'geolocation' }).then((p) => {
-      const show = () => {
-        if (tracking) return;
-        if (p.state === 'denied') setStatus('Location access is blocked for this site. Enable it in browser settings to use the speedometer.', 'bad');
-        else if (p.state === 'granted') setStatus('Location access granted. Tap Start to begin tracking.', 'info');
-        else setStatus('Tap Start — your browser will ask for location access.', 'info');
-      };
-      show();
-      p.onchange = show;
-    }).catch(() => {});
-  }
-  if (!window.isSecureContext) {
-    setStatus('Not a secure context: serve this page over HTTPS or localhost for GPS to work.', 'bad');
-  }
 
   // ---------- Controls ----------
   els.toggle.addEventListener('click', () => tracking ? stopTracking() : startTracking());
@@ -564,11 +673,31 @@
   });
   els.unitBtns.forEach(b => b.addEventListener('click', () => {
     unit = b.dataset.unit;
-    saveUnit(unit);
+    save(UNIT_KEY, unit);
     render();
   }));
+  els.lang.addEventListener('click', () => {
+    lang = lang === 'ar' ? 'en' : 'ar';
+    save(LANG_KEY, lang);
+    applyLanguage();
+  });
 
-  render();
+  // ---------- Initial state ----------
+  applyLanguage();
+  if (!window.isSecureContext) {
+    setStatus('notSecure', 'bad');
+  } else if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+      const show = () => {
+        if (tracking) return;
+        if (p.state === 'denied') setStatus('permBlocked', 'bad');
+        else if (p.state === 'granted') setStatus('permGranted', 'info');
+        else setStatus('permPrompt', 'info');
+      };
+      show();
+      p.onchange = show;
+    }).catch(() => {});
+  }
 })();
 </script>
 </body>
